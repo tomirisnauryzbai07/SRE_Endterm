@@ -1,0 +1,85 @@
+- name: Prepare Docker Swarm manager and deploy stack
+  hosts: swarm_manager
+  become: true
+  vars:
+    project_root: /opt/sre-endterm
+  tasks:
+    - name: Install required system packages
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose-plugin
+          - python3-pip
+        update_cache: true
+        state: present
+
+    - name: Enable Docker service
+      ansible.builtin.service:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Initialize Docker Swarm
+      ansible.builtin.command: docker swarm init
+      register: swarm_init
+      failed_when: false
+      changed_when: "'already part of a swarm' not in swarm_init.stderr"
+
+    - name: Create project directory
+      ansible.builtin.file:
+        path: "{{ project_root }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy repository to remote host
+      ansible.builtin.copy:
+        src: ../
+        dest: "{{ project_root }}/"
+        mode: "0755"
+
+    - name: Deploy Docker stack
+      ansible.builtin.command:
+        cmd: docker stack deploy -c docker/docker-compose.yml sre-app
+        chdir: "{{ project_root }}"
+
+- name: Prepare Kubernetes master and apply manifests
+  hosts: k8s_master
+  become: true
+  vars:
+    project_root: /opt/sre-endterm
+  tasks:
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - curl
+          - docker.io
+        update_cache: true
+        state: present
+
+    - name: Install K3s
+      ansible.builtin.shell: curl -sfL https://get.k3s.io | sh -
+      args:
+        creates: /usr/local/bin/kubectl
+
+    - name: Create project directory
+      ansible.builtin.file:
+        path: "{{ project_root }}"
+        state: directory
+        mode: "0755"
+
+    - name: Copy repository to remote host
+      ansible.builtin.copy:
+        src: ../
+        dest: "{{ project_root }}/"
+        mode: "0755"
+
+    - name: Apply namespace and config
+      ansible.builtin.command:
+        cmd: kubectl apply -f {{ item }}
+        chdir: "{{ project_root }}"
+      loop:
+        - kubernetes/namespace.yaml
+        - kubernetes/configmap.yaml
+        - kubernetes/services.yaml
+        - kubernetes/hpa.yaml
+        - kubernetes/monitoring.yaml

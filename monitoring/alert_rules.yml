@@ -1,0 +1,20 @@
+groups:
+  - name: sre-service-alerts
+    rules:
+      - alert: OrderServiceDown
+        expr: up{job="sre-services", instance="order-service:5002"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Order service is down
+          description: The order-service target has been unreachable for more than one minute.
+
+      - alert: OrderServiceErrorRateHigh
+        expr: increase(order_requests_total{status=~"5.."}[5m]) > 3
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Order service error rate is elevated
+          description: The order service produced more than three 5xx responses in the last 5 minutes.
